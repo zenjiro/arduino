@@ -11,8 +11,10 @@ const int PIN_MOTOR_PWM  = 5;   // モーター速度制御（PWM出力）
 const int PIN_TRIG       = 7;   // 超音波距離センサー (Trig)
 const int PIN_ECHO       = 8;   // 超音波距離センサー (Echo)
 const int PIN_IR_REC     = 10;  // 赤外線受信モジュール
-const uint8_t PROXIMITY_PINS[] = {A0, A1, A2, A3};
-const uint8_t PROXIMITY_SENSOR_COUNT = sizeof(PROXIMITY_PINS) / sizeof(PROXIMITY_PINS[0]);
+const uint8_t FRONT_PROXIMITY_PINS[] = {A0, A1}; // 右前、左前
+const uint8_t REAR_PROXIMITY_PINS[] = {A2, A3};  // 左後、右後
+const uint8_t FRONT_SENSOR_COUNT = sizeof(FRONT_PROXIMITY_PINS) / sizeof(FRONT_PROXIMITY_PINS[0]);
+const uint8_t REAR_SENSOR_COUNT = sizeof(REAR_PROXIMITY_PINS) / sizeof(REAR_PROXIMITY_PINS[0]);
 const int PIN_MOTOR_IN1  = 11;  // モーター方向指定 1
 const int PIN_MOTOR_IN2  = 12;  // モーター方向指定 2
 const int PROXIMITY_ACTIVE_LEVEL = LOW; // LM393の一般的な検知時出力
@@ -38,7 +40,9 @@ void setMotorDirection(bool reverse);
 void setSteeringAngle(int angle);
 void runAvoidanceManeuver(bool turnRight);
 void setObstacleMode(uint8_t mode);
-bool isAnyProximityDetected();
+bool isProximityDetected(const uint8_t *pins, uint8_t count);
+bool isFrontProximityDetected();
+bool isRearProximityDetected();
 
 // ==========================================
 // セットアップ（初期化）
@@ -49,9 +53,8 @@ void setup() {
   pinMode(PIN_MOTOR_PWM, OUTPUT);
   pinMode(PIN_MOTOR_IN1, OUTPUT);
   pinMode(PIN_MOTOR_IN2, OUTPUT);
-  for (uint8_t i = 0; i < PROXIMITY_SENSOR_COUNT; ++i) {
-    pinMode(PROXIMITY_PINS[i], INPUT);
-  }
+  for (uint8_t i = 0; i < FRONT_SENSOR_COUNT; ++i) pinMode(FRONT_PROXIMITY_PINS[i], INPUT);
+  for (uint8_t i = 0; i < REAR_SENSOR_COUNT; ++i) pinMode(REAR_PROXIMITY_PINS[i], INPUT);
 
   // モーターの初期方向設定（前進）
   digitalWrite(PIN_MOTOR_IN1, LOW);
@@ -189,8 +192,11 @@ void loop() {
     }
   }
 
-  // A0〜A3のいずれかが近接物を検知したら停止する
-  if (isAnyProximityDetected()) {
+  // 進行方向側の近接センサーだけで停止する
+  bool obstacleInTravelDirection = isReversing
+      ? isRearProximityDetected()
+      : isFrontProximityDetected();
+  if (isRunning && obstacleInTravelDirection) {
     isRunning = false;
     analogWrite(PIN_MOTOR_PWM, 0);
   }
@@ -255,7 +261,7 @@ void runAvoidanceManeuver(bool turnRight) {
   setSteeringAngle(turnRight ? 180 : 0);
   unsigned long reverseStartedAt = millis();
   while (millis() - reverseStartedAt < 1000) {
-    if (isAnyProximityDetected()) {
+    if (isRearProximityDetected()) {
       isRunning = false;
       analogWrite(PIN_MOTOR_PWM, 0);
       return;
@@ -269,7 +275,7 @@ void runAvoidanceManeuver(bool turnRight) {
   setSteeringAngle(turnRight ? 0 : 180);
   unsigned long forwardStartedAt = millis();
   while (millis() - forwardStartedAt < 1000) {
-    if (isAnyProximityDetected()) {
+    if (isFrontProximityDetected()) {
       isRunning = false;
       analogWrite(PIN_MOTOR_PWM, 0);
       return;
@@ -285,11 +291,19 @@ void setObstacleMode(uint8_t mode) {
   obstacleMode = mode;
 }
 
-bool isAnyProximityDetected() {
-  for (uint8_t i = 0; i < PROXIMITY_SENSOR_COUNT; ++i) {
-    if (digitalRead(PROXIMITY_PINS[i]) == PROXIMITY_ACTIVE_LEVEL) return true;
+bool isProximityDetected(const uint8_t *pins, uint8_t count) {
+  for (uint8_t i = 0; i < count; ++i) {
+    if (digitalRead(pins[i]) == PROXIMITY_ACTIVE_LEVEL) return true;
   }
   return false;
+}
+
+bool isFrontProximityDetected() {
+  return isProximityDetected(FRONT_PROXIMITY_PINS, FRONT_SENSOR_COUNT);
+}
+
+bool isRearProximityDetected() {
+  return isProximityDetected(REAR_PROXIMITY_PINS, REAR_SENSOR_COUNT);
 }
 
 // ==========================================
