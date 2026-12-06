@@ -18,6 +18,7 @@ const uint8_t REAR_SENSOR_COUNT = sizeof(REAR_PROXIMITY_PINS) / sizeof(REAR_PROX
 const int PIN_MOTOR_IN1  = 11;  // モーター方向指定 1
 const int PIN_MOTOR_IN2  = 12;  // モーター方向指定 2
 const int PROXIMITY_ACTIVE_LEVEL = LOW; // LM393の一般的な検知時出力
+const unsigned long MOTOR_DIRECTION_DEADTIME_MS = 300;
 
 // ==========================================
 // グローバル変数
@@ -246,8 +247,15 @@ float getDistance(int trigPin, int echoPin) {
 }
 
 void setMotorDirection(bool reverse) {
+  static bool currentDirection = false; // setup()で前進方向に設定済み
+  if (reverse == currentDirection) return;
+
+  // 方向ピンを切り替える前にPWMを切って惰性停止させる
+  analogWrite(PIN_MOTOR_PWM, 0);
+  delay(MOTOR_DIRECTION_DEADTIME_MS);
   digitalWrite(PIN_MOTOR_IN1, reverse ? HIGH : LOW);
   digitalWrite(PIN_MOTOR_IN2, reverse ? LOW : HIGH);
+  currentDirection = reverse;
 }
 
 void setSteeringAngle(int angle) {
