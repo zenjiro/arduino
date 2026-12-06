@@ -11,10 +11,11 @@ const int PIN_MOTOR_PWM  = 5;   // モーター速度制御（PWM出力）
 const int PIN_TRIG       = 7;   // 超音波距離センサー (Trig)
 const int PIN_ECHO       = 8;   // 超音波距離センサー (Echo)
 const int PIN_IR_REC     = 10;  // 赤外線受信モジュール
-const int PIN_REAR_IR    = A0;  // 後方の赤外線障害物センサー (LM393 OUT)
+const uint8_t PROXIMITY_PINS[] = {A0, A1, A2, A3};
+const uint8_t PROXIMITY_SENSOR_COUNT = sizeof(PROXIMITY_PINS) / sizeof(PROXIMITY_PINS[0]);
 const int PIN_MOTOR_IN1  = 11;  // モーター方向指定 1
 const int PIN_MOTOR_IN2  = 12;  // モーター方向指定 2
-const int REAR_IR_ACTIVE_LEVEL = LOW; // LM393の一般的な検知時出力
+const int PROXIMITY_ACTIVE_LEVEL = LOW; // LM393の一般的な検知時出力
 
 // ==========================================
 // グローバル変数
@@ -37,7 +38,7 @@ void setMotorDirection(bool reverse);
 void setSteeringAngle(int angle);
 void runAvoidanceManeuver(bool turnRight);
 void setObstacleMode(uint8_t mode);
-bool isRearObstacleDetected();
+bool isAnyProximityDetected();
 
 // ==========================================
 // セットアップ（初期化）
@@ -48,7 +49,9 @@ void setup() {
   pinMode(PIN_MOTOR_PWM, OUTPUT);
   pinMode(PIN_MOTOR_IN1, OUTPUT);
   pinMode(PIN_MOTOR_IN2, OUTPUT);
-  pinMode(PIN_REAR_IR, INPUT);
+  for (uint8_t i = 0; i < PROXIMITY_SENSOR_COUNT; ++i) {
+    pinMode(PROXIMITY_PINS[i], INPUT);
+  }
 
   // モーターの初期方向設定（前進）
   digitalWrite(PIN_MOTOR_IN1, LOW);
@@ -186,8 +189,8 @@ void loop() {
     }
   }
 
-  // 後退中に後方の障害物を検知したら直ちに停止する
-  if (isRunning && isReversing && isRearObstacleDetected()) {
+  // A0〜A3のいずれかが近接物を検知したら停止する
+  if (isAnyProximityDetected()) {
     isRunning = false;
     analogWrite(PIN_MOTOR_PWM, 0);
   }
@@ -252,7 +255,7 @@ void runAvoidanceManeuver(bool turnRight) {
   setSteeringAngle(turnRight ? 180 : 0);
   unsigned long reverseStartedAt = millis();
   while (millis() - reverseStartedAt < 1000) {
-    if (isRearObstacleDetected()) {
+    if (isAnyProximityDetected()) {
       isRunning = false;
       analogWrite(PIN_MOTOR_PWM, 0);
       return;
@@ -264,8 +267,16 @@ void runAvoidanceManeuver(bool turnRight) {
   analogWrite(PIN_MOTOR_PWM, 0);
   setMotorDirection(false);
   setSteeringAngle(turnRight ? 0 : 180);
-  analogWrite(PIN_MOTOR_PWM, maxSpeed);
-  delay(1000);
+  unsigned long forwardStartedAt = millis();
+  while (millis() - forwardStartedAt < 1000) {
+    if (isAnyProximityDetected()) {
+      isRunning = false;
+      analogWrite(PIN_MOTOR_PWM, 0);
+      return;
+    }
+    analogWrite(PIN_MOTOR_PWM, maxSpeed);
+    delay(10);
+  }
 
   analogWrite(PIN_MOTOR_PWM, 0);
 }
@@ -274,8 +285,11 @@ void setObstacleMode(uint8_t mode) {
   obstacleMode = mode;
 }
 
-bool isRearObstacleDetected() {
-  return digitalRead(PIN_REAR_IR) == REAR_IR_ACTIVE_LEVEL;
+bool isAnyProximityDetected() {
+  for (uint8_t i = 0; i < PROXIMITY_SENSOR_COUNT; ++i) {
+    if (digitalRead(PROXIMITY_PINS[i]) == PROXIMITY_ACTIVE_LEVEL) return true;
+  }
+  return false;
 }
 
 // ==========================================
