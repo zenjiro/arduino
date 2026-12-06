@@ -11,8 +11,10 @@ const int PIN_MOTOR_PWM  = 5;   // モーター速度制御（PWM出力）
 const int PIN_TRIG       = 7;   // 超音波距離センサー (Trig)
 const int PIN_ECHO       = 8;   // 超音波距離センサー (Echo)
 const int PIN_IR_REC     = 10;  // 赤外線受信モジュール
+const int PIN_REAR_IR    = A0;  // 後方の赤外線障害物センサー (LM393 OUT)
 const int PIN_MOTOR_IN1  = 11;  // モーター方向指定 1
 const int PIN_MOTOR_IN2  = 12;  // モーター方向指定 2
+const int REAR_IR_ACTIVE_LEVEL = LOW; // LM393の一般的な検知時出力
 
 // ==========================================
 // グローバル変数
@@ -35,6 +37,7 @@ void setMotorDirection(bool reverse);
 void setSteeringAngle(int angle);
 void runAvoidanceManeuver(bool turnRight);
 void setObstacleMode(uint8_t mode);
+bool isRearObstacleDetected();
 
 // ==========================================
 // セットアップ（初期化）
@@ -45,6 +48,7 @@ void setup() {
   pinMode(PIN_MOTOR_PWM, OUTPUT);
   pinMode(PIN_MOTOR_IN1, OUTPUT);
   pinMode(PIN_MOTOR_IN2, OUTPUT);
+  pinMode(PIN_REAR_IR, INPUT);
 
   // モーターの初期方向設定（前進）
   digitalWrite(PIN_MOTOR_IN1, LOW);
@@ -182,6 +186,11 @@ void loop() {
     }
   }
 
+  // 後退中に後方の障害物を検知したら直ちに停止する
+  if (isRunning && isReversing && isRearObstacleDetected()) {
+    isRunning = false;
+    analogWrite(PIN_MOTOR_PWM, 0);
+  }
   if (distance >= 20.0) {
     obstacleArmed = true;
   }
@@ -241,8 +250,16 @@ void runAvoidanceManeuver(bool turnRight) {
 
   setMotorDirection(true);
   setSteeringAngle(turnRight ? 180 : 0);
-  analogWrite(PIN_MOTOR_PWM, maxSpeed);
-  delay(1000);
+  unsigned long reverseStartedAt = millis();
+  while (millis() - reverseStartedAt < 1000) {
+    if (isRearObstacleDetected()) {
+      isRunning = false;
+      analogWrite(PIN_MOTOR_PWM, 0);
+      return;
+    }
+    analogWrite(PIN_MOTOR_PWM, maxSpeed);
+    delay(10);
+  }
 
   analogWrite(PIN_MOTOR_PWM, 0);
   setMotorDirection(false);
@@ -255,6 +272,10 @@ void runAvoidanceManeuver(bool turnRight) {
 
 void setObstacleMode(uint8_t mode) {
   obstacleMode = mode;
+}
+
+bool isRearObstacleDetected() {
+  return digitalRead(PIN_REAR_IR) == REAR_IR_ACTIVE_LEVEL;
 }
 
 // ==========================================
